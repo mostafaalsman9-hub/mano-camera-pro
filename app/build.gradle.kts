@@ -11,8 +11,8 @@ android {
         applicationId = "com.mano.camerapro"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
     signingConfigs {
         create("release") {
@@ -37,9 +37,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
-    val cx = "1.3.4"
+    val cx = "1.4.1"
     implementation("androidx.camera:camera-core:$cx")
     implementation("androidx.camera:camera-camera2:$cx")
     implementation("androidx.camera:camera-lifecycle:$cx")
     implementation("androidx.camera:camera-view:$cx")
+    implementation("androidx.camera:camera-video:$cx")
 }

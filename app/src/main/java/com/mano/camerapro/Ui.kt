@@ -43,7 +43,7 @@ fun Context.label(text: String, sp: Float = 14f, color: Int = C.TEXT, bold: Bool
 fun Context.chip(text: String, selected: Boolean = false, onClick: () -> Unit): TextView =
     label(text, 13f, if (selected) Color.WHITE else C.MUTED, selected).apply {
         gravity = Gravity.CENTER
-        setPadding(dp(14), dp(8), dp(14), dp(8))
+        setPadding(dp(12), dp(8), dp(12), dp(8))
         background = if (selected) grad(C.PURPLE, C.BLUE, 20) else rect(C.PANEL2, 20)
         setOnClickListener { onClick() }
     }
@@ -80,3 +80,35 @@ fun Context.slider(max: Int, progress: Int, onChange: (Int, Boolean) -> Unit): S
 fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
 const val MATCH = -1
 const val WRAP = -2
+
+fun Context.iconChip(icon: String, selected: Boolean = false, sp: Float = 20f, onClick: () -> Unit): TextView =
+    label(icon, sp, if (selected) Color.WHITE else C.TEXT, false).apply {
+        gravity = Gravity.CENTER
+        minWidth = dp(46)
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        background = if (selected) grad(C.PURPLE, C.BLUE, 22) else rect(C.PANEL2, 22)
+        setOnClickListener { onClick() }
+    }
+
+/** Icon with at most one short word under it. Fixed width, single line, never wraps. */
+fun Context.tile(icon: String, word: String, selected: Boolean = false, onClick: () -> Unit): LinearLayout =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setPadding(dp(4), dp(6), dp(4), dp(6))
+        background = if (selected) grad(C.PURPLE, C.BLUE, 16) else rect(C.PANEL2, 16)
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        addView(TextView(context).apply { text = icon; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); maxLines = 1 }, LinearLayout.LayoutParams(MATCH, WRAP))
+        if (word.isNotEmpty()) addView(TextView(context).apply {
+            text = word; textSize = 10f; gravity = Gravity.CENTER; maxLines = 1; isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(if (selected) Color.WHITE else C.MUTED)
+        }, LinearLayout.LayoutParams(MATCH, WRAP))
+        layoutParams = LinearLayout.LayoutParams(dp(58), WRAP).apply { marginEnd = dp(6) }
+        setOnClickListener { onClick() }
+    }
+
+fun Context.hscroll(row: LinearLayout): HorizontalScrollView =
+    HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; layoutDirection = View.LAYOUT_DIRECTION_RTL; addView(row) }
+
+fun TextView.oneLine(): TextView { maxLines = 1; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; return this }

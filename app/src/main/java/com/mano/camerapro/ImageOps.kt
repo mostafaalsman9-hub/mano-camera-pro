@@ -310,8 +310,8 @@ object Ops {
     }
 
     /** 2x enlargement with smoothing + sharpening. Classic resampling, not AI. */
-    fun upscale2x(src: Bitmap, maxSide: Int = 4096): Bitmap {
-        val f = min(2f, maxSide.toFloat() / max(src.width, src.height))
+    fun upscale2x(src: Bitmap, maxPix: Int = 12_000_000): Bitmap {
+        val f = min(2f, sqrt(maxPix.toFloat() / (src.width.toFloat() * src.height)))
         if (f <= 1.02f) return src
         val nw = (src.width * f).toInt(); val nh = (src.height * f).toInt()
         var cur = src
@@ -359,5 +359,166 @@ object Ops {
         if (m <= maxSide) return src
         val f = maxSide.toFloat() / m
         return Bitmap.createScaledBitmap(src, (src.width * f).toInt().coerceAtLeast(1), (src.height * f).toInt().coerceAtLeast(1), true)
+    }
+
+    // ---------- v1.1 additions ----------
+    fun mix(orig: Bitmap, res: Bitmap, s: Float): Bitmap {
+        if (s >= 0.99f) return res
+        val w = orig.width; val h = orig.height
+        val a = px(orig); val b = px(res)
+        for (i in a.indices) {
+            val x = a[i]; val y = b[i]
+            val r = ((x shr 16) and 255) + s * (((y shr 16) and 255) - ((x shr 16) and 255))
+            val g = ((x shr 8) and 255) + s * (((y shr 8) and 255) - ((x shr 8) and 255))
+            val bb = (x and 255) + s * ((y and 255) - (x and 255))
+            a[i] = pack(r, g, bb)
+        }
+        return bmp(a, w, h)
+    }
+
+    fun blurFull(src: Bitmap, amount: Float): Bitmap {
+        val w = src.width; val h = src.height
+        val r = (amount * 0.035f * min(w, h)).toInt()
+        if (r < 1) return src
+        return bmp(boxBlur(boxBlur(px(src), w, h, r), w, h, max(1, r / 2 + 1)), w, h)
+    }
+
+    private fun smooth(e0: Float, e1: Float, x: Float): Float { val t = ((x - e0) / (e1 - e0)).coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
+
+    private fun maskBlur(src: Bitmap, amount: Float, weight: (Float, Float) -> Float): Bitmap {
+        val w = src.width; val h = src.height
+        val o = px(src); val bl = px(blurFull(src, amount))
+        for (y in 0 until h) for (x in 0 until w) {
+            val m = weight(x / w.toFloat(), y / h.toFloat())
+            val i = y * w + x; val a = o[i]; val b = bl[i]
+            val r = ((a shr 16) and 255) + m * (((b shr 16) and 255) - ((a shr 16) and 255))
+            val g = ((a shr 8) and 255) + m * (((b shr 8) and 255) - ((a shr 8) and 255))
+            val bb = (a and 255) + m * ((b and 255) - (a and 255))
+            o[i] = pack(r, g, bb)
+        }
+        return bmp(o, w, h)
+    }
+
+    fun radialBlur(src: Bitmap, amount: Float): Bitmap = maskBlur(src, amount) { x, y ->
+        val d = sqrt((x - 0.5f) * (x - 0.5f) + (y - 0.5f) * (y - 0.5f)) * 2f
+        smooth(0.35f, 0.95f, d)
+    }
+
+    fun tiltBlur(src: Bitmap, amount: Float): Bitmap = maskBlur(src, amount) { _, y ->
+        smooth(0.12f, 0.42f, abs(y - 0.5f))
+    }
+
+    fun mosaic(src: Bitmap, amount: Float): Bitmap {
+        val w = src.width; val h = src.height; val p = px(src)
+        val bs = max(2, (2 + amount * 0.05f * min(w, h)).toInt())
+        var y = 0
+        while (y < h) {
+            var x = 0
+            while (x < w) {
+                var sr = 0; var sg = 0; var sb = 0; var n = 0
+                for (yy in y until min(y + bs, h)) for (xx in x until min(x + bs, w)) { val c = p[yy * w + xx]; sr += (c shr 16) and 255; sg += (c shr 8) and 255; sb += c and 255; n++ }
+                val col = (0xFF shl 24) or ((sr / n) shl 16) or ((sg / n) shl 8) or (sb / n)
+                for (yy in y until min(y + bs, h)) for (xx in x until min(x + bs, w)) p[yy * w + xx] = col
+                x += bs
+            }
+            y += bs
+        }
+        return bmp(p, w, h)
+    }
+
+    /** v: bri,con,sat,warm,tint (-100..100); fade,vig,grain,shadows,highlights,sharp (0..100) */
+    fun adjustAll(src: Bitmap, v: IntArray): Bitmap {
+        var b = src
+        if (v[0] != 0 || v[1] != 0 || v[2] != 0 || v[3] != 0 || v[4] != 0 || v[5] != 0 || v[6] != 0 || v[7] != 0) {
+            b = Filters.apply(b, FilterDef("", "", bri = v[0] * 0.9f, con = 1f + v[1] / 100f * 0.8f, sat = 1f + v[2] / 100f,
+                temp = v[3] * 0.25f, tint = v[4] * 0.2f, fade = v[5] / 100f * 0.3f, vig = v[6] / 100f * 0.8f, grain = v[7] / 100f * 30f), 100)
+        }
+        if (v[8] > 0) b = shadowRecovery(b, v[8] / 100f)
+        if (v[9] > 0) b = highlightRecovery(b, v[9] / 100f)
+        if (v[10] > 0) b = sharpen(b, v[10] / 100f)
+        return b
+    }
+
+    fun frame(src: Bitmap, style: Int, t: Int): Bitmap {
+        val m = min(src.width, src.height)
+        val th = (m * (0.01f + 0.11f * t / 100f)).toInt().coerceAtLeast(2)
+        val bottom = if (style == 2) th * 3 else th
+        val top = if (style == 4) th * 2 else th
+        val side = if (style == 4) 0 else th
+        val w = src.width + side * 2; val h = src.height + top + bottom
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        when (style) {
+            0, 2 -> c.drawColor(0xFFFFFFFF.toInt())
+            1, 4 -> c.drawColor(0xFF000000.toInt())
+            3 -> { paint.shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), 0xFF8B5CF6.toInt(), 0xFF22D3EE.toInt(), android.graphics.Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint); paint.shader = null }
+            else -> c.drawColor(0xFF0B0A1E.toInt())
+        }
+        c.drawBitmap(src, side.toFloat(), top.toFloat(), null)
+        if (style == 4) {
+            paint.color = 0xFFEDEDED.toInt()
+            val hs = top * 0.45f; var x = hs
+            while (x < w - hs) { c.drawRoundRect(x, (top - hs) / 2f, x + hs, (top + hs) / 2f, hs / 4, hs / 4, paint); c.drawRoundRect(x, h - top + (top - hs) / 2f, x + hs, h - top + (top + hs) / 2f, hs / 4, hs / 4, paint); x += hs * 2f }
+        }
+        if (style == 5) {
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = max(2f, th / 4f)
+            paint.color = 0xFF22D3EE.toInt(); c.drawRect(th / 2f, th / 2f, w - th / 2f, h - th / 2f, paint)
+            paint.color = 0xFF8B5CF6.toInt(); c.drawRect(th.toFloat(), th.toFloat(), w - th.toFloat(), h - th.toFloat(), paint)
+        }
+        return out
+    }
+
+    fun text(src: Bitmap, txt: String, size: Int, xPct: Int, yPct: Int, color: Int): Bitmap {
+        if (txt.isBlank()) return src
+        val out = src.copy(Bitmap.Config.ARGB_8888, true)
+        val c = android.graphics.Canvas(out)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            textSize = out.width * (0.03f + 0.12f * size / 100f)
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            setShadowLayer(textSize * 0.08f, 0f, textSize * 0.04f, 0xCC000000.toInt())
+        }
+        var y = out.height * yPct / 100f
+        val lines = txt.split("\n")
+        for (ln in lines) { c.drawText(ln, out.width * xPct / 100f, y, p); y += p.textSize * 1.2f }
+        return out
+    }
+
+    /** Magic-wand background removal: floods from the tapped points over similar colours. Works on plain backgrounds only. */
+    fun removeBg(src: Bitmap, seeds: List<PointF>, tol: Int): Bitmap {
+        val w = src.width; val h = src.height; val p = px(src)
+        val gone = BooleanArray(w * h)
+        val queue = IntArray(w * h)
+        val t2 = tol * tol
+        for (s in seeds) {
+            val sx = (s.x * w).toInt().coerceIn(0, w - 1); val sy = (s.y * h).toInt().coerceIn(0, h - 1)
+            val sc = p[sy * w + sx]
+            val sr = (sc shr 16) and 255; val sg = (sc shr 8) and 255; val sb = sc and 255
+            if (gone[sy * w + sx]) continue
+            var qh = 0; var qt = 0
+            queue[qt++] = sy * w + sx; gone[sy * w + sx] = true
+            while (qh < qt) {
+                val i = queue[qh++]; val x = i % w; val y = i / w
+                for (k in 0..3) {
+                    val nx = x + (if (k == 0) 1 else if (k == 1) -1 else 0); val ny = y + (if (k == 2) 1 else if (k == 3) -1 else 0)
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+                    val j = ny * w + nx
+                    if (gone[j]) continue
+                    val c = p[j]
+                    val dr = ((c shr 16) and 255) - sr; val dg = ((c shr 8) and 255) - sg; val db = (c and 255) - sb
+                    if (dr * dr + dg * dg + db * db <= t2) { gone[j] = true; queue[qt++] = j }
+                }
+            }
+        }
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            if (gone[i]) { p[i] = p[i] and 0x00FFFFFF; continue }
+            val edge = (x > 0 && gone[i - 1]) || (x < w - 1 && gone[i + 1]) || (y > 0 && gone[i - w]) || (y < h - 1 && gone[i + w])
+            if (edge) p[i] = (p[i] and 0x00FFFFFF) or (0x99 shl 24)
+        }
+        return bmp(p, w, h)
     }
 }

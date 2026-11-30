@@ -24,17 +24,17 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(label("MANO", 15f, C.CYAN, true).apply { letterSpacing = 0.4f })
         root.addView(label("CAMERA PRO", 34f, C.TEXT, true).apply { letterSpacing = 0.06f })
-        root.addView(label("كاميرا احترافية ومحسّن صور، شغالين بدون إنترنت وبدون إعلانات", 14f, C.MUTED).apply {
+        root.addView(label("📷 🎥 ✨ 🎨 🔌✕", 14f, C.MUTED).apply {
             setPadding(0, dp(6), 0, dp(26))
         })
-        root.addView(card("📷", "PRO CAMERA", "تحكم يدوي: ISO، سرعة الغالق، فوكس، توازن أبيض، تعريض، مؤقت وشبكة", C.PURPLE, C.BLUE) {
+        root.addView(card("📷", "PRO CAMERA", "ISO  ⏲  🎯  🌡  ±  ⏱  ▦  🎥", C.PURPLE, C.BLUE) {
             startActivity(Intent(this, CameraActivity::class.java))
         })
-        root.addView(card("✨", "PHOTO ENHANCER", "46 فلتر بقوة 0-100%، تحسين وحدة وتقليل تشويش، HDR، قص وتعديل", C.BLUE, C.CYAN) {
+        root.addView(card("✨", "PHOTO ENHANCER", "✨ 🎨 🪄 🎚 🌫 🔤 🖼 ✂ 🧩", C.BLUE, C.CYAN) {
             picker.launch("image/*")
         })
         root.addView(View(this), lp(MATCH, 0, 1f))
-        root.addView(label("كل المعالجة على الجهاز نفسه. الصور بتتحفظ في Pictures/ManoCamera.", 12f, C.MUTED).apply { gravity = Gravity.CENTER })
+        root.addView(label("📁 Pictures · Movies / ManoCamera", 12f, C.MUTED).apply { gravity = Gravity.CENTER })
         setContentView(root)
     }
 
